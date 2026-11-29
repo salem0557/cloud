@@ -396,6 +396,7 @@ def _no_real_browser(monkeypatch):
     monkeypatch.setattr(deals, "fetch_browser", lambda url: None)
     monkeypatch.setattr(deals, "cached_codes", lambda state, store, session: [])  # لا نفتح مواقع الكوبونات
     monkeypatch.setitem(deals.CONFIG, "app_subs", {})
+    monkeypatch.setitem(deals.CONFIG, "app_deals", {})
     monkeypatch.setitem(deals.CONFIG, "paid_apps", {})
 
 
@@ -817,3 +818,22 @@ def test_turkish_news_filter(monkeypatch):
                                                      "tr_news_topic": ["abonelik", "spotify"]})
     sess = type("S", (), {"get": lambda self, *a, **k: type("R", (), {"text": rss})()})()
     assert [n["link"] for n in deals.turkish_news(sess)] == ["https://a"]
+
+
+def test_scan_app_deals_once_each(monkeypatch):
+    monkeypatch.setitem(deals.CONFIG, "app_deals", {"auto": True, "every_hours": 0})
+    sent = []
+    monkeypatch.setattr(deals, "send", lambda m, **k: sent.append(m) or True)
+    posts = [{"pid": 1, "ch": "AppStoreDeals", "text": "FREE IAP CatchSlide Pro free", "app_id": "5", "date": ""}]
+    monkeypatch.setattr(deals, "app_deal_posts", lambda s: posts)
+    ig = [{"id": "7", "section": "free", "tr_price": 0.0, "tr_fmt": "Ücretsiz", "name": "Beat Bugs"},
+          {"id": "8", "section": "free", "tr_price": 49.99, "tr_fmt": "₺49,99", "name": "Not free in TR"}]
+    monkeypatch.setattr(deals, "igeeks_deals", lambda s: ig)
+    monkeypatch.setattr(deals, "turkish_news", lambda s: [])
+    st = {}
+    assert deals.scan_app_deals(st, None) == 0  # أول مرة: نحفظ بس
+    posts.append({"pid": 2, "ch": "AppStoreDeals", "text": "FREE New App", "app_id": None, "date": ""})
+    ig.append({"id": "9", "section": "free", "tr_price": 0.0, "tr_fmt": "Ücretsiz", "name": "Fresh"})
+    assert deals.scan_app_deals(st, None) == 2
+    assert deals.scan_app_deals(st, None) == 0
+    assert any("Fresh" in m for m in sent) and not any("Not free" in m for m in sent)

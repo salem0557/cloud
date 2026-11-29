@@ -1771,6 +1771,8 @@
       "game pass",
       "playstation plus",
       "disney"
-    ]
+    ],
+    "auto": true,
+    "every_hours": 1
   }
 }
