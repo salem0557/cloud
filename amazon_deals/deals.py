@@ -902,6 +902,41 @@ def discover_tr(state: dict, session: requests.Session) -> list[dict]:
     return rows
 
 
+def scan_app_deals(state: dict, session: requests.Session) -> int:
+    """تلقائي (كل ساعة): عروض التطبيقات الجديدة من القناة + iGeeksBlog (متأكد منها بالمتجر التركي) + الأخبار التركية.
+    كل عرض ينرسل مرة وحدة؛ أول تشغيل يحفظ الموجود بدون ما يغرقك."""
+    cfg = CONFIG.get("app_deals", {})
+    if not cfg.get("auto") or time.time() - state.get("app_deals_last", 0) < cfg.get("every_hours", 1) * 3600:
+        return 0
+    state["app_deals_last"] = time.time()
+    seen: dict = state.setdefault("app_deals_seen", {})
+    first = not seen
+    found = []
+    for p in app_deal_posts(session):
+        txt = re.sub(r"^(?:FREE IAP|FREE|SALE)?[\s❗💥🔹✨]*", "", p["text"]).split("✨")[0].strip()
+        link = f"https://apps.apple.com/tr/app/id{p['app_id']}" if p["app_id"] else f"https://t.me/{p['ch']}/{p['pid']}"
+        found.append((f"tg:{p['ch']}:{p['pid']}", f"📱🆓 {html.escape(txt[:200])}\n🔗 <a href=\"{link}\">افتح</a>"))
+    for i in igeeks_deals(session):
+        if i["section"] == "free" and i["tr_price"] > 0:
+            continue  # المجاني لازم يكون مجاني فعلاً في تركيا
+        tag = "صار <b>مجاني</b> في المتجر التركي" if i["tr_price"] == 0 else f"مخفض: 🇹🇷 {html.escape(i['tr_fmt'])}"
+        found.append((f"ig:{i['id']}:{i['tr_price']}", f"📱🆓 {html.escape(i['name'][:80])} — {tag}\n"
+                      f"🔗 <a href=\"https://apps.apple.com/tr/app/id{i['id']}\">افتحه في App Store</a>"))
+    for n in turkish_news(session):
+        found.append((f"news:{n['link']}", f"📰🇹🇷 {html.escape(n['title'][:150])}\n"
+                      f"🔗 <a href=\"{html.escape(n['link'])}\">الخبر</a>"))
+    sent = 0
+    for key, msg in found:
+        if key in seen:
+            continue
+        seen[key] = time.time()
+        if not first and send(msg, silent=True):
+            sent += 1
+    for k in [k for k, v in seen.items() if time.time() - v > 30 * 86400]:
+        del seen[k]
+    return sent
+
+
 def format_app_deals(posts: list[dict], disc: list[dict], ig: list[dict] | None = None,
                      news: list[dict] | None = None) -> str:
     lines = ["📢 <b>آخر عروض التطبيقات</b> (مجانية/مخفضة لفترة محدودة):"]
@@ -1463,7 +1498,7 @@ def run() -> int:
 
     close_browser()
     record_experiment(state, exp_name, exp_ok, exp_blocked)
-    for fn in (scan_subscriptions, scan_paid_apps):
+    for fn in (scan_subscriptions, scan_paid_apps, scan_app_deals):
         try:
             stats["alerts"] += fn(state, session)
         except Exception as e:
