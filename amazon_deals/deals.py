@@ -299,6 +299,10 @@ def excluded(title: str) -> bool:
         return True
     # خدمات (تركيب/صيانة/ضمان) مو منتجات — بس إذا في أول العنوان، لأن أجهزة كثيرة تكتب
     # "... 2 Years Warranty" في آخر عنوانها وما نبي نفوّتها
+    # واقي شاشة وين ما جا (MacBook Pro ... Matte Screen Protector)، وإعلانات "خيارات متعددة" في محلي
+    # (السعر المعروض لأرخص خيار، مو للجهاز)
+    if any(_ar_fold(w) in t for w in CONFIG.get("exclude_anywhere", [])):
+        return True
     if _has_word(t[:50], CONFIG.get("exclude_services", [])):
         return True
     # الإكسسوارات تبدأ عادة بـ "Case for MacBook..." والمنتج الحقيقي يذكر "Case" متأخر

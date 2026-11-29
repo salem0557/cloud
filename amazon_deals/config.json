@@ -1774,5 +1774,17 @@
     ],
     "auto": true,
     "every_hours": 1
-  }
+  },
+  "exclude_anywhere": [
+    "screen protector",
+    "screen protectors",
+    "screen guard",
+    "privacy filter",
+    "خيارات متعددة",
+    "خيارات متعدده",
+    "multiple options",
+    "واقي شاشة",
+    "حماية شاشة",
+    "استكر شاشة"
+  ]
 }

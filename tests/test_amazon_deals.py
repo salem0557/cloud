@@ -837,3 +837,12 @@ def test_scan_app_deals_once_each(monkeypatch):
     assert deals.scan_app_deals(st, None) == 2
     assert deals.scan_app_deals(st, None) == 0
     assert any("Fresh" in m for m in sent) and not any("Not free" in m for m in sent)
+
+
+def test_false_alerts_macbook_protector_and_mahally_options():
+    t1 = ("MacBook Pro 14.2 inch (M4 M3 M2 M1 Pro/Max) Anti-Glare Anti-Scratch Matte Screen Protector "
+          "for MBP 14.2 inch (2021-2024) [2 Pack]")
+    t2 = "ماك بوك نيو 13 بوصة - خيارات متعددة ميكانيزم الكترونيات"
+    assert deals.excluded(t1) and deals.excluded(t2)
+    assert not deals.excluded("Apple MacBook Pro 14-inch M4 Pro chip, 24GB, 512GB SSD, Space Black")
+    assert not deals.excluded("LG UltraGear 27 inch QHD IPS Anti-Glare Gaming Monitor 180Hz")
