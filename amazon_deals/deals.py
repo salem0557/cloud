@@ -1143,7 +1143,10 @@ def handle_commands(state: dict, session: requests.Session) -> int:
             subs[cid] = {"name": (ch.get("first_name") or "")[:40], "ts": time.time()}
             send(f"👤 مشترك جديد: {html.escape(subs[cid]['name'] or cid)} (المجموع {len(subs)})", silent=True, to=str(chat))
             send_to("أهلاً 👋 اشتركت في صياد العروض 🔥\nبتوصلك أخطاء التسعير والخصومات القوية على الإلكترونيات "
-                 "من أمازون والمنيع ومحلي وقنوات العروض، وعروض التطبيقات.\nلإيقافها: /stop")
+                 "من أمازون والمنيع ومحلي وقنوات العروض، وعروض التطبيقات.\nالأوامر: /help — لإيقافها: /stop")
+            send_catchup(cid)
+            done += 1
+            continue
         m = re.match(r"^(?:/find|/بحث|بحث|ابحث|دور)\s+(.+)$", text, re.I | re.S)
         if m:
             query = m.group(1).strip()[:60]
@@ -1194,6 +1197,37 @@ def save_state(state: dict) -> None:
 # ---------- تيليجرام ----------
 
 SUBSCRIBERS: dict = {}  # يتعبّى من الحالة في run(): {chat_id: {...}}
+TODAY: dict = {"day": "", "items": []}  # تنبيهات اليوم (بتوقيت السعودية) عشان المشترك الجديد يشوف اللي فاته
+
+
+def _sa_day() -> str:
+    return time.strftime("%Y-%m-%d", time.gmtime(time.time() + 3 * 3600))
+
+
+def remember_today(text: str) -> None:
+    if TODAY.get("day") != _sa_day():
+        TODAY["day"], TODAY["items"] = _sa_day(), []
+    TODAY["items"] = (TODAY["items"] + [text])[-CONFIG.get("catchup_max", 60):]
+
+
+def send_catchup(cid: str) -> int:
+    """المشترك الجديد: كل عروض اليوم اللي فاتته، مجمّعة في رسايل قليلة (حد تيليجرام 4096 حرف)."""
+    items = TODAY["items"] if TODAY.get("day") == _sa_day() else []
+    if not items:
+        send("ما فيه عروض لليوم للحين، أول ما يطلع شي بيوصلك 🔥", to=cid)
+        return 0
+    send(f"📦 عروض اليوم اللي فاتتك ({len(items)}):", to=cid)
+    chunk, n = "", 0
+    for it in items:
+        if chunk and len(chunk) + len(it) > 3800:
+            send(chunk, silent=True, to=cid)
+            n += 1
+            chunk = ""
+        chunk += ("\n\n━━━━━━━━\n\n" if chunk else "") + it[:3800]
+    if chunk:
+        send(chunk, silent=True, to=cid)
+        n += 1
+    return n
 
 
 def send(text: str, silent: bool = False, to: str | None = None) -> bool:
@@ -1201,9 +1235,12 @@ def send(text: str, silent: bool = False, to: str | None = None) -> bool:
     token = os.environ.get("DEALS_BOT_TOKEN")
     if os.environ.get("DEALS_DRY") == "1" or not token:
         print("[DRY]", text.replace("\n", " | "))
+        if not to:
+            remember_today(text)
         return True
     if to:
         return _send_one(token, to, text, silent)
+    remember_today(text)
     ok = _send_one(token, os.environ.get("DEALS_CHAT_ID") or "", text, silent)
     for cid in list(SUBSCRIBERS):
         if cid != os.environ.get("DEALS_CHAT_ID"):
@@ -1431,8 +1468,9 @@ def record_experiment(state: dict, name: str | None, ok: int, blocked: int) -> N
 
 def run() -> int:
     state = load_state()
-    global SUBSCRIBERS
+    global SUBSCRIBERS, TODAY
     SUBSCRIBERS = state.setdefault("subscribers", {})
+    TODAY = state.setdefault("today_alerts", {"day": "", "items": []})
     prices: dict = state.setdefault("prices", {})     # "sa:ASIN" -> [سعر, ...]
     alerted: dict = state.setdefault("alerted", {})   # "sa:ASIN" -> {"price":, "ts":}
     stats: dict = state.setdefault("stats", {"day": "", "pages": 0, "blocked": 0, "items": 0, "alerts": 0})
