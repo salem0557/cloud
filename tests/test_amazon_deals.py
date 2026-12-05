@@ -877,3 +877,31 @@ def test_friends_subscribe_and_get_alerts(monkeypatch):
     posted.clear()
     deals.send("🔥 deal 2")
     assert posted == ["1"]
+
+
+def test_new_subscriber_gets_todays_alerts(monkeypatch):
+    monkeypatch.setenv("DEALS_BOT_TOKEN", "t")
+    monkeypatch.setenv("DEALS_CHAT_ID", "1")
+    monkeypatch.delenv("DEALS_DRY", raising=False)
+    posted = []
+
+    class R:
+        status_code = 200
+        text = ""
+
+    monkeypatch.setattr(deals.requests, "post", lambda url, json=None, **k: posted.append((json["chat_id"], json["text"])) or R())
+    state = {}
+    monkeypatch.setattr(deals, "SUBSCRIBERS", state.setdefault("subscribers", {}))
+    monkeypatch.setattr(deals, "TODAY", state.setdefault("today_alerts", {"day": "", "items": []}))
+    deals.send("🔥 PS5 بـ 999")
+    deals.send("🔥 ايفون 16 بـ 2000")
+    deals.send("رد خاص", to="1")  # مو تنبيه عام: ما ينحفظ
+    updates = {"result": [{"update_id": 5, "message": {"chat": {"id": 22, "type": "private"}, "text": "/start"}}]}
+    sess = type("S", (), {"get": lambda self, *a, **k: type("G", (), {"json": lambda _: updates})()})()
+    posted.clear()
+    deals.handle_commands(state, sess)
+    to_friend = "\n".join(t for c, t in posted if c == "22")
+    assert "PS5" in to_friend and "ايفون 16" in to_friend and "رد خاص" not in to_friend
+    # يوم جديد: القائمة تبدأ من الصفر
+    state["today_alerts"]["day"] = "2000-01-01"
+    assert deals.send_catchup("33") == 0
