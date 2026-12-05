@@ -70,7 +70,7 @@ def test_run_end_to_end(tmp_path, monkeypatch):
     monkeypatch.setattr(deals, "fetch", lambda s, u: PAGE)
     monkeypatch.setattr(deals.time, "sleep", lambda x: None)
     sent = []
-    monkeypatch.setattr(deals, "send", lambda t, silent=False: sent.append(t) or True)
+    monkeypatch.setattr(deals, "send", lambda t, silent=False, to=None: sent.append(t) or True)
     monkeypatch.delenv("DEALS_BOT_TOKEN", raising=False)
     monkeypatch.setitem(deals.CONFIG, "amazon_experiment", False)
     monkeypatch.setattr(deals, "active_season", lambda now: None)
@@ -141,7 +141,7 @@ def test_welcome_sent_once(tmp_path, monkeypatch):
     monkeypatch.setattr(deals.time, "sleep", lambda x: None)
     monkeypatch.setenv("DEALS_BOT_TOKEN", "x")
     sent = []
-    monkeypatch.setattr(deals, "send", lambda t, silent=False: sent.append(t) or True)
+    monkeypatch.setattr(deals, "send", lambda t, silent=False, to=None: sent.append(t) or True)
     deals.run(); deals.run()
     assert sum("👋" in t for t in sent) == 1
 
@@ -218,7 +218,7 @@ def test_channels(monkeypatch):
         def get(self, url, timeout):
             return R()
     sent = []
-    monkeypatch.setattr(deals, "send", lambda t, silent=False: sent.append(t) or True)
+    monkeypatch.setattr(deals, "send", lambda t, silent=False, to=None: sent.append(t) or True)
     state = {}
     assert deals.scan_channels(state, S()) == 0 and state["tg_seen"]["deals"] == 11  # أول مرة: بس نحفظ المكان
     state["tg_seen"]["deals"] = 9
@@ -340,7 +340,7 @@ def test_channel_ignores_keywords_inside_links(monkeypatch):
         def get(self, url, timeout):
             return R()
     sent = []
-    monkeypatch.setattr(deals, "send", lambda t, silent=False: sent.append(t) or True)
+    monkeypatch.setattr(deals, "send", lambda t, silent=False, to=None: sent.append(t) or True)
     state = {"tg_seen": {"deals": 19}}
     assert deals.scan_channels(state, S()) == 2 and "سامسونج" in sent[0] and "المكيفات" in sent[1]
 
@@ -361,7 +361,7 @@ def test_trendyol_strong_deals_any_category(monkeypatch):
         def get(self, url, timeout):
             return R()
     sent = []
-    monkeypatch.setattr(deals, "send", lambda t, silent=False: sent.append(t) or True)
+    monkeypatch.setattr(deals, "send", lambda t, silent=False, to=None: sent.append(t) or True)
     assert deals.scan_channels({"tg_seen": {"d": 29}}, S()) == 2
     assert "72%" in sent[0] and "🛍️ تريندول" in sent[0] and "خطأ تسعير" in sent[1]
 
@@ -554,7 +554,7 @@ def test_trendyol_non_electronics_off_by_default(monkeypatch):
         def get(self, url, timeout):
             return R()
     sent = []
-    monkeypatch.setattr(deals, "send", lambda t, silent=False: sent.append(t) or True)
+    monkeypatch.setattr(deals, "send", lambda t, silent=False, to=None: sent.append(t) or True)
     assert deals.scan_channels({"tg_seen": {"d": 39}}, S()) == 1 and "Galaxy" in sent[0]
 
 
@@ -574,7 +574,7 @@ def test_flyers(monkeypatch):
         def get(self, url, timeout, headers=None):
             return R()
     sent = []
-    monkeypatch.setattr(deals, "send", lambda t, silent=False: sent.append(t) or True)
+    monkeypatch.setattr(deals, "send", lambda t, silent=False, to=None: sent.append(t) or True)
     state = {}
     assert deals.scan_flyers(state, S()) == 0            # أول مرة: نحفظ الموجود
     state["flyers_seen"].pop("https://d4donline.com/x/1")
@@ -647,7 +647,7 @@ def test_no_repeat_same_deal_and_channel_dupes(tmp_path, monkeypatch):
         card("B0MAC00002", "Apple 2024 MacBook Pro Laptop with M4 chip, 14-inch", "1,000.00") + "</html>"
     monkeypatch.setattr(deals, "fetch", lambda s, u: page)
     sent = []
-    monkeypatch.setattr(deals, "send", lambda t, silent=False: sent.append(t) or True)
+    monkeypatch.setattr(deals, "send", lambda t, silent=False, to=None: sent.append(t) or True)
     deals.run(); deals.run(); deals.run()
     assert sum("MacBook" in t for t in sent) == 1
     # نفس المنشور في قناتين → مرة وحدة
@@ -704,10 +704,10 @@ def test_find_command(monkeypatch):
         def get(self, url, timeout, params=None):
             return R()
     sent = []
-    monkeypatch.setattr(deals, "send", lambda t, silent=False: sent.append(t) or True)
+    monkeypatch.setattr(deals, "send", lambda t, silent=False, to=None: sent.append(t) or True)
     state = {}
     assert deals.handle_commands(state, S()) == 1 and state["tg_offset"] == 11
-    assert "أرخص أسعار" in sent[-1]
+    assert any("أرخص أسعار" in m for m in sent) and "/start" in sent[-1]  # الغريب ينطلب منه يشترك أول
 
 
 ALMOWAFIR = ('<div>Amazon Saudi Arabia First Order Promo Code: Extra 20% Off</div><table><tr><td>Code</td><td>NEW20</td></tr>'
@@ -761,7 +761,7 @@ def test_app_store_subscriptions(monkeypatch):
     monkeypatch.setitem(deals.CONFIG, "app_subs", {"apps": {"Google One": "1"}, "every_hours": 0, "drop_pct": 15})
     monkeypatch.setattr(deals.time, "sleep", lambda x: None)
     sent = []
-    monkeypatch.setattr(deals, "send", lambda t, silent=False: sent.append(t) or True)
+    monkeypatch.setattr(deals, "send", lambda t, silent=False, to=None: sent.append(t) or True)
     state = {}
     assert deals.scan_subscriptions(state, None) == 0
     pages["sa"] = _iap_page([("100 GB Month", "SAR 4.99"), ("Google AI Pro (5 TB)", "SAR 79.99")])
@@ -846,3 +846,34 @@ def test_false_alerts_macbook_protector_and_mahally_options():
     assert deals.excluded(t1) and deals.excluded(t2)
     assert not deals.excluded("Apple MacBook Pro 14-inch M4 Pro chip, 24GB, 512GB SSD, Space Black")
     assert not deals.excluded("LG UltraGear 27 inch QHD IPS Anti-Glare Gaming Monitor 180Hz")
+
+
+def test_friends_subscribe_and_get_alerts(monkeypatch):
+    monkeypatch.setenv("DEALS_BOT_TOKEN", "t")
+    monkeypatch.setenv("DEALS_CHAT_ID", "1")
+    monkeypatch.delenv("DEALS_DRY", raising=False)
+    posted = []
+
+    class R:
+        status_code = 200
+        text = ""
+
+    monkeypatch.setattr(deals.requests, "post", lambda url, json=None, **k: posted.append(json["chat_id"]) or R())
+    updates = {"result": [
+        {"update_id": 5, "message": {"chat": {"id": 22, "type": "private", "first_name": "Ali"}, "text": "/start"}},
+        {"update_id": 6, "message": {"chat": {"id": 33, "type": "private"}, "text": "hello"}},
+    ]}
+    sess = type("S", (), {"get": lambda self, *a, **k: type("G", (), {"json": lambda _: updates})()})()
+    state = {}
+    monkeypatch.setattr(deals, "SUBSCRIBERS", state.setdefault("subscribers", {}))
+    deals.handle_commands(state, sess)
+    assert list(state["subscribers"]) == ["22"] and "33" not in state["subscribers"]
+    posted.clear()
+    deals.send("🔥 deal")
+    assert sorted(posted) == ["1", "22"]
+    # يلغي اشتراكه
+    updates["result"] = [{"update_id": 7, "message": {"chat": {"id": 22, "type": "private"}, "text": "/stop"}}]
+    deals.handle_commands(state, sess)
+    posted.clear()
+    deals.send("🔥 deal 2")
+    assert posted == ["1"]
