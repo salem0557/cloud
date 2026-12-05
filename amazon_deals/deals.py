@@ -1104,7 +1104,8 @@ def format_find(query: str, results: list[tuple[str, dict]]) -> str:
 
 
 def handle_commands(state: dict, session: requests.Session) -> int:
-    """يقرأ رسايلك للبوت (getUpdates) وينفّذ الأوامر. يرد على صاحب البوت بس (DEALS_CHAT_ID)."""
+    """يقرأ الرسايل للبوت (getUpdates) وينفّذ الأوامر. /start من أي أحد = يشترك ويوصله كل تنبيه،
+    /stop = يلغي اشتراكه. الرد يروح لنفس الشخص اللي كتب."""
     token, chat = os.environ.get("DEALS_BOT_TOKEN"), os.environ.get("DEALS_CHAT_ID")
     if not token or not chat:
         return 0
@@ -1115,42 +1116,65 @@ def handle_commands(state: dict, session: requests.Session) -> int:
         print("getUpdates failed:", type(e).__name__)
         return 0
     done = 0
+
+    def send_to(text: str, silent: bool = False) -> bool:
+        return send(text, silent=silent, to=cid)
     for upd in r.get("result", []):
         state["tg_offset"] = max(state.get("tg_offset", 0), upd.get("update_id", 0))
         msg = upd.get("message") or {}
-        if str((msg.get("chat") or {}).get("id")) != str(chat):
-            continue  # أحد غيرك كتب للبوت: نتجاهله
+        ch = msg.get("chat") or {}
+        cid = str(ch.get("id") or "")
+        if not cid or ch.get("type", "private") != "private":
+            continue
         text = (msg.get("text") or "").strip()
+        subs: dict = state.setdefault("subscribers", {})
+        is_owner = cid == str(chat)
+        if text.lower().startswith("/stop") or text in ("ايقاف", "إيقاف"):
+            if subs.pop(cid, None) is not None:
+                send_to("تم إيقاف التنبيهات 👋 ترجع متى ما تبي بـ /start")
+            continue
+        if not is_owner and cid not in subs:
+            if not text.lower().startswith("/start"):
+                send_to("أرسل /start عشان تشترك وتوصلك العروض 🔥")
+                continue
+            if len(subs) >= CONFIG.get("max_subscribers", 100):
+                send_to("البوت ممتلئ حالياً 🙏")
+                continue
+            subs[cid] = {"name": (ch.get("first_name") or "")[:40], "ts": time.time()}
+            send(f"👤 مشترك جديد: {html.escape(subs[cid]['name'] or cid)} (المجموع {len(subs)})", silent=True, to=str(chat))
+            send_to("أهلاً 👋 اشتركت في صياد العروض 🔥\nبتوصلك أخطاء التسعير والخصومات القوية على الإلكترونيات "
+                 "من أمازون والمنيع ومحلي وقنوات العروض، وعروض التطبيقات.\nلإيقافها: /stop")
         m = re.match(r"^(?:/find|/بحث|بحث|ابحث|دور)\s+(.+)$", text, re.I | re.S)
         if m:
             query = m.group(1).strip()[:60]
-            send(f"⏳ أدوّر على <b>{html.escape(query)}</b> في كل المتاجر...", silent=True)
-            send(format_find(query, find_product(query, session)))
+            send_to(f"⏳ أدوّر على <b>{html.escape(query)}</b> في كل المتاجر...", silent=True)
+            send_to(format_find(query, find_product(query, session)))
             done += 1
         elif re.match(r"^(?:/codes|/اكواد|اكواد|كود|كوبون)(?:\s+(\S+))?$", text, re.I):
             arg = (re.match(r"^\S+\s*(.*)$", text).group(1) or "amazon").strip().lower()
             store = next((k for k, v in CONFIG.get("coupon_aliases", {}).items() if arg in v), arg)
-            send(format_codes(store, cached_codes(state, store, session)))
+            send_to(format_codes(store, cached_codes(state, store, session)))
             done += 1
         elif re.match(r"^(?:/app|/تطبيق|تطبيق|اشتراك|عروض تطبيقات)(?:\s+(?:deals|عروض|جديد|new))?$", text, re.I):
-            send("⏳ أجمع عروض التطبيقات وأقارن أشهر تطبيقات المتجر التركي...", silent=True)
-            send(format_app_deals(app_deal_posts(session), discover_tr(state, session),
+            send_to("⏳ أجمع عروض التطبيقات وأقارن أشهر تطبيقات المتجر التركي...", silent=True)
+            send_to(format_app_deals(app_deal_posts(session), discover_tr(state, session),
                                   igeeks_deals(session), turkish_news(session)))
             done += 1
         elif re.match(r"^(?:/app|/تطبيق|تطبيق|اشتراك)\s+(.+)$", text, re.I | re.S):
             term = re.match(r"^\S+\s+(.+)$", text, re.S).group(1).strip()[:60]
             app = find_app(session, term)
             if not app:
-                send(f"📱 ما لقيت تطبيق باسم {html.escape(term)}")
+                send_to(f"📱 ما لقيت تطبيق باسم {html.escape(term)}")
             else:
-                send(format_subs(app["trackName"], compare_subs(state, session, str(app["trackId"]))))
+                send_to(format_subs(app["trackName"], compare_subs(state, session, str(app["trackId"]))))
             done += 1
-        elif text.lower() in ("/start", "/help", "مساعدة"):
-            send("الأوامر:\n/find اسم المنتج — أرخص سعر له في أمازون والمنيع ومحلي\n"
+        elif text.lower().startswith("/start") or text.lower() in ("/help", "مساعدة"):
+            send_to("الأوامر:\n/find اسم المنتج — أرخص سعر له في أمازون والمنيع ومحلي\n"
                  "مثال: /find ps5 slim  أو  ابحث ايفون 16 برو 256\n"
                  "/codes amazon — أكواد الخصم (amazon, noon, extra, jarir, namshi)\n"
                  "/app google one — أسعار اشتراكات التطبيق 🇸🇦 مقابل 🇹🇷\n"
-                 "/app — عروض التطبيقات الجديدة + اكتشافات المتجر التركي", silent=True)
+                 "/app — عروض التطبيقات الجديدة + اكتشافات المتجر التركي\n"
+                 "/stop — إيقاف التنبيهات", silent=True)
     return done
 
 
@@ -1169,12 +1193,25 @@ def save_state(state: dict) -> None:
 
 # ---------- تيليجرام ----------
 
-def send(text: str, silent: bool = False) -> bool:
+SUBSCRIBERS: dict = {}  # يتعبّى من الحالة في run(): {chat_id: {...}}
+
+
+def send(text: str, silent: bool = False, to: str | None = None) -> bool:
+    """to=None: التنبيه يروح لك ولكل المشتركين. to=رقم: رد على شخص واحد."""
     token = os.environ.get("DEALS_BOT_TOKEN")
-    chat = os.environ.get("DEALS_CHAT_ID")
     if os.environ.get("DEALS_DRY") == "1" or not token:
         print("[DRY]", text.replace("\n", " | "))
         return True
+    if to:
+        return _send_one(token, to, text, silent)
+    ok = _send_one(token, os.environ.get("DEALS_CHAT_ID") or "", text, silent)
+    for cid in list(SUBSCRIBERS):
+        if cid != os.environ.get("DEALS_CHAT_ID"):
+            _send_one(token, cid, text, silent)
+    return ok
+
+
+def _send_one(token: str, chat: str, text: str, silent: bool) -> bool:
     if not chat:
         chat = discover_chat(token)
         if not chat:
@@ -1184,7 +1221,9 @@ def send(text: str, silent: bool = False) -> bool:
         r = requests.post(f"https://api.telegram.org/bot{token}/sendMessage", timeout=20, json={
             "chat_id": chat, "text": text, "parse_mode": "HTML", "disable_web_page_preview": False,
             "disable_notification": silent})
-        if r.status_code != 200:
+        if r.status_code == 403 and chat in SUBSCRIBERS:  # صديق حظر البوت: نشيله
+            SUBSCRIBERS.pop(chat, None)
+        elif r.status_code != 200:
             print("telegram error", r.status_code, r.text[:200])
         return r.status_code == 200
     except requests.RequestException as e:
@@ -1392,6 +1431,8 @@ def record_experiment(state: dict, name: str | None, ok: int, blocked: int) -> N
 
 def run() -> int:
     state = load_state()
+    global SUBSCRIBERS
+    SUBSCRIBERS = state.setdefault("subscribers", {})
     prices: dict = state.setdefault("prices", {})     # "sa:ASIN" -> [سعر, ...]
     alerted: dict = state.setdefault("alerted", {})   # "sa:ASIN" -> {"price":, "ts":}
     stats: dict = state.setdefault("stats", {"day": "", "pages": 0, "blocked": 0, "items": 0, "alerts": 0})
@@ -1405,13 +1446,14 @@ def run() -> int:
     if stats["day"] != today:
         if stats["day"]:
             send(f"✅ صياد الأسعار شغال\nأمس: {stats['pages']} صفحة، {stats['items']} منتج، "
-                 f"{stats['alerts']} تنبيه، {stats['blocked']} حظر مؤقت", silent=True)
+                 f"{stats['alerts']} تنبيه، {stats['blocked']} حظر مؤقت، {len(SUBSCRIBERS)} مشترك", silent=True,
+                 to=os.environ.get("DEALS_CHAT_ID"))
         stats.update(day=today, pages=0, blocked=0, items=0, alerts=0)
 
     # أول تشغيل بعد إضافة الـ token: رسالة ترحيب + رقم المحادثة (حتى لو ما فيه عروض)
     if os.environ.get("DEALS_BOT_TOKEN") and not state.get("welcomed"):
         if send("👋 صياد أخطاء الأسعار شغال!\nبيفحص إلكترونيات أمازون السعودية والمنيع (جديد + مجدد) "
-                "ويرسل لك هنا أي سعر غلط أو تخفيض مجنون."):
+                "ويرسل لك هنا أي سعر غلط أو تخفيض مجنون.", to=os.environ.get("DEALS_CHAT_ID")):
             state["welcomed"] = True
 
     now = time.time()
